@@ -1,0 +1,28 @@
+name: Publish November 2026 offline edition
+on:
+  push:
+    branches: [release/offline-20261130]
+    paths: [.github/workflows/publish-offline-20261130.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact CI-verified source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 09496488f7e5a40ed49ca3b452cd325eb23293d7
+          persist-credentials: false
+      - name: Verify the offline artifact and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c pgp.html.sha256
+          printf '%s  pgp.html\n' 'e90422cb450ff2d7225d5cc1e7d2d4a1284f113db60e19a69ebd7bb672d155c9' | sha256sum -c -
+          printf '%s\n' 'PGP standalone release provenance' '' 'Artifact: pgp.html' 'SHA-256: e90422cb450ff2d7225d5cc1e7d2d4a1284f113db60e19a69ebd7bb672d155c9' 'Source commit: 09496488f7e5a40ed49ca3b452cd325eb23293d7' 'Source: https://github.com/hopeugetherpes/pgp/commit/09496488f7e5a40ed49ca3b452cd325eb23293d7' '' > pgp.html.source.txt
+          gh release create v1.0.0-offline.20261130 pgp.html pgp.html.sha256 pgp.html.source.txt --repo hopeugetherpes/pgp --target 09496488f7e5a40ed49ca3b452cd325eb23293d7 --title "PGP Offline — November 2026 Edition" --notes "Updated standalone offline edition, built from the CI-verified source commit 09496488f7e5a40ed49ca3b452cd325eb23293d7. Includes OpenPGP.js 6.3.3, Vite 8.3.8, Vite React plugin 6.3.0, Lucide React 1.77.0 and Tailwind Merge 3.7.1. The self-contained HTML requires no runtime network connection. Download pgp.html and verify its SHA-256 using pgp.html.sha256 before opening it. The source provenance file identifies the exact commit. No detached release signature is included. CC0 1.0 Universal."
