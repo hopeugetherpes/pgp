@@ -5,5 +5,6 @@ trustLockfile: false
 strictDepBuilds: true
 overrides:
   esbuild: 0.28.2
+  terser: 5.51.3
 allowBuilds:
   esbuild: true
