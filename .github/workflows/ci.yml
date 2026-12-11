@@ -43,6 +43,9 @@ jobs:
       - name: Check TypeScript
         run: pnpm check
 
+      - name: Test cryptographic workflows
+        run: node --test tests/crypto.test.mjs
+
       - name: Build and verify web and offline editions
         run: pnpm build:vercel
 

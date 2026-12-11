@@ -3,17 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; connect-src 'none'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; manifest-src 'none'"
+      content="default-src 'none'; connect-src 'none'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; manifest-src 'none'"
     />
     <meta
       name="description"
-      content="Generate keys, encrypt, decrypt, sign, and verify messages or attachments. Nothing leaves your device."
+      content="Generate keys, encrypt, decrypt, sign, and verify messages or attachments. Cryptographic operations run locally."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>PGP - Generate keys, encrypt, decrypt, sign, and verify messages or attachments. Nothing leaves your device.</title>
+    <title>PGP - Generate keys, encrypt, decrypt, sign, and verify messages or attachments. Cryptographic operations run locally.</title>
     <script type="module" crossorigin src="./assets/pgp.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/pgp.css">
   </head>
