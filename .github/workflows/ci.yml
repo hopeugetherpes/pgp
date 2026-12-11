@@ -57,3 +57,35 @@ jobs:
           dist/assets/pgp.js
           dist/pgp.html
           dist/pgp.html.sha256
+
+  publish-offline-release:
+    name: Publish audited offline edition
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the validated revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.0-offline.20261211
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          (cd dist && sha256sum -c pgp.html.sha256)
+          test "$(sha256sum dist/pgp.html | cut -d' ' -f1)" = ca81c0ec5e1280e3295306a9154de0940af7a2bddf1b3f1ed39cfc1ff8a3cc04
+          gh release create "$TAG" \
+            dist/pgp.html dist/pgp.html.sha256 dist/pgp.html.source.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "PGP Offline — December 2026 Security Edition" \
+            --notes "Audited standalone PGP edition with a hash-restricted offline Content Security Policy, safer cryptographic workflows, and local-only processing. Download pgp.html and verify its SHA-256 checksum before opening it offline. The checksum is not a digital signature. See SECURITY_AUDIT.md and OFFLINE.md for scope, limitations, and verification instructions. Classical OpenPGP keys are not post-quantum secure."
