@@ -14,7 +14,7 @@ const config = JSON.parse(await readFile(resolve(projectDirectory, "vercel.json"
 const packageManifest = JSON.parse(await readFile(resolve(projectDirectory, "package.json"), "utf8"))
 const readme = await readFile(resolve(projectDirectory, "README.md"), "utf8")
 assert(config.framework === null, "Vercel must use the Other framework preset.")
-assert(config.installCommand === "pnpm install --frozen-lockfile", "Unexpected Vercel install command.")
+assert(config.installCommand === "pnpm install --frozen-lockfile --ignore-scripts", "Unexpected Vercel install command.")
 assert(config.buildCommand === "pnpm run build:vercel", "Unexpected Vercel build command.")
 assert(config.outputDirectory === "dist", "Vercel must publish dist/.")
 assert(config.cleanUrls === false, "Vercel must preserve the pgp.html filename.")
@@ -43,7 +43,7 @@ assert(hostedCsp?.includes("connect-src 'none'"), "The hosted Vercel route must 
 assert(!hostedCsp?.includes("script-src 'unsafe-inline'"), "The hosted Vercel route must not allow inline scripts.")
 assert(hostedCsp?.includes("frame-src 'none'"), "The hosted Vercel route must block frames.")
 assert(standaloneCsp?.includes("connect-src 'none'"), "The standalone Vercel route must block network connections.")
-assert(standaloneCsp?.includes("script-src 'unsafe-inline'"), "The standalone Vercel route must permit its embedded script.")
+assert(standaloneCsp?.includes("script-src 'unsafe-inline'") && !standaloneCsp.includes("'unsafe-eval'"), "The standalone HTTP policy must permit the generated hash-constrained document without JavaScript eval.")
 
 const commonHeaders = Object.fromEntries(
   (config.headers?.find((rule) => rule.source === "/(.*)")?.headers ?? [])
@@ -89,6 +89,12 @@ for (const asset of ["./favicon.svg", "./assets/pgp.css", "./assets/pgp.js"]) {
 assert(indexHtml.includes("connect-src 'none'"), "The hosted application is missing its network-blocking CSP.")
 
 const standalone = await readFile(resolve(outputDirectory, "pgp.html"), "utf8")
+const offlinePolicy = standalone.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i)?.[1]
+assert(offlinePolicy?.includes("connect-src 'none'") && offlinePolicy.includes("script-src-attr 'none'"), "Missing offline CSP")
+const scriptSources = offlinePolicy.split(";").find(part => part.trim().startsWith("script-src "))?.trim().split(/\s+/).slice(1) ?? []
+assert(scriptSources.length > 1 && scriptSources.every(source => source === "'wasm-unsafe-eval'" || /^'sha256-[A-Za-z0-9+/]{43}='$/.test(source)), "Offline CSP must authorize only exact script hashes and WebAssembly")
+const scripts = [...standalone.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+assert(scripts.length > 0 && scripts.every(match => !/\bsrc\s*=/.test(match[1]) && scriptSources.includes("'sha256-" + createHash("sha256").update(match[2].replace(/\r\n?/g, "\n")).digest("base64") + "'")), "Offline script hash mismatch or external script")
 const hostedScript = await readFile(resolve(outputDirectory, "assets/pgp.js"), "utf8")
 const checksumFile = await readFile(resolve(outputDirectory, "pgp.html.sha256"), "utf8")
 const checksumMatch = checksumFile.match(/^([0-9a-f]{64})  pgp\.html\n$/)

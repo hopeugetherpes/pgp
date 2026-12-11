@@ -32,7 +32,7 @@ PGP makes the essential OpenPGP workflows understandable and accessible from a m
 **Key Features:**
 
 - 🔑 **PGP Key Generation** — Create passphrase-protected public/private key pairs with a revocation certificate
-- 🧬 **Modern or Compatible Keys** — Choose **Curve25519 (recommended)**, NIST P-256/P-384/P-521, or **RSA 4096 (legacy compatibility)**
+- 🧬 **Modern or Compatible Keys** — Choose **NIST P-384 (classical default)**, Curve25519, NIST P-256/P-521, or **RSA 4096 (legacy compatibility)**
 - 🔐 **Message Encryption** — Encrypt text with the recipient's public key and optionally sign it
 - 🔓 **Message Decryption** — Decrypt armored PGP messages and optionally require a valid sender signature
 - ✍️ **Digital Signatures** — Create and verify cleartext signatures for messages
@@ -54,7 +54,7 @@ PGP makes the essential OpenPGP workflows understandable and accessible from a m
 2. Open **Generate**
 3. Enter the required email address and, optionally, a name to attach to the public key
 4. Protect the private key with a passphrase of at least 12 characters
-5. Choose **Curve25519 (recommended)**, a NIST curve, or **RSA 4096 (legacy compatibility)**
+5. Choose **NIST P-384 (classical default)**, Curve25519 or another NIST curve, or **RSA 4096 (legacy compatibility)**
 6. Click **Generate key pair**
 7. Download the public key, private key, and revocation certificate
 
@@ -113,11 +113,11 @@ There is no account, escrow system, recovery email, or “forgot passphrase” o
 
 ### Signatures and Identity
 
-A valid signature confirms possession of a particular private key—not a person's legal identity. Compare the complete public-key fingerprint through a separate trusted channel before relying on it.
+A valid signature confirms cryptographic verification against the supplied public key—not a person's legal identity. Cleartext signatures canonicalize whitespace and line endings; a detached binary signature is appropriate when exact bytes matter. Compare the complete public-key fingerprint through a separate trusted channel before relying on it.
 
 ### File Size and Browser Memory
 
-PGP sets no application-defined attachment size limit and always streams file input. Chromium browsers with direct-to-disk saving provide the best experience for very large files.
+PGP streams file input without a fixed attachment-size limit. Text/key imports are limited to 16 MiB, decompressed OpenPGP packets to 1 GiB and imported Argon2-protected keys to 256 MiB of derivation memory. These defensive limits reject some oversized legacy inputs rather than exhausting the browser. Chromium browsers with direct-to-disk saving provide the best experience for very large files.
 
 Browsers without the File System Access API buffer downloadable output in memory. Their practical maximum therefore depends on available RAM, browser limits, operating-system limits, and device stability. Mobile browsers and Safari may reach those limits earlier.
 
@@ -125,7 +125,13 @@ Browsers without the File System Access API buffer downloadable output in memory
 
 Local processing protects data from a remote application server. It cannot protect secrets from a compromised browser, malicious extension, infected operating system, physical attacker, or untrusted device.
 
+Copying content can expose it to clipboard history or synchronization, and downloads may be backed up or synced. Public keys disclose their user IDs, creation dates and fingerprints; ciphertext reveals approximate length and recipient key IDs, and external filenames remain visible.
+
 The hosted version must download its static HTML, CSS, and JavaScript before it can run. For a workflow with no continuing network dependency, verify and open the standalone edition after disconnecting.
+
+## Classical cryptography and post-quantum migration
+
+The December 5, 2026 [joint statement](https://www.anthropic.com/news/joint-statement-cryptography) confirms mathematical weaknesses discovered in some existing cryptography but does not publish the affected algorithms or attack details. All key algorithms offered here are classical and must not be treated as post-quantum secure. P-384 is a conservative classical default, not a guarantee against the discoveries or quantum attacks. Existing key formats remain readable; avoid using this app for new long-lived sensitive data requiring post-quantum confidentiality or signatures. Use a reviewed implementation of standardized hybrid/post-quantum cryptography instead. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 
 ## 🛡️ Security Architecture
 
@@ -134,16 +140,16 @@ PGP is designed around auditable, browser-side controls:
 - **[OpenPGP.js](https://github.com/openpgpjs/openpgpjs)** — OpenPGP implementation used for every cryptographic operation
 - **[OpenPGP](https://www.rfc-editor.org/rfc/rfc9580.html)** — interoperable message, key, encryption, and signature formats
 - **Public-Key Encryption** — encryption requires the recipient's public key; private keys are reserved for decryption and signing
-- **Protected Private Keys** — generated private keys are encrypted with the user-supplied passphrase
+- **Protected Private Keys** — generated private keys are encrypted with the user-supplied passphrase using salted, iterated OpenPGP S2K (maximum standard count byte for new keys)
 - **Signature Verification** — supports embedded message/file signatures, cleartext signatures, and detached file signatures
 - **Ephemeral Handling** — keys, passphrases, messages, and file data are never intentionally persisted; clearing a form drops the application's references to those values
 - **No Application Storage** — the application code uses no `localStorage`, IndexedDB, cookies, accounts, analytics, or telemetry
 - **No Application Network Calls** — the deployed Content Security Policy sets `connect-src 'none'`
-- **Hardened Standalone Build** — `pgp.html` uses `default-src 'none'` and embeds its required interface, styles, and JavaScript
+- **Hardened Standalone Build** — `pgp.html` uses `default-src 'none'` and embeds its required interface, styles, and JavaScript authorized by exact SHA-256 CSP hashes
 - **Release Verification** — the build emits a SHA-256 checksum and a source-provenance record alongside the standalone file
 
 > [!NOTE]
-> “Nothing leaves your device” describes application data and cryptographic operations. The hosted page itself is still downloaded from the web. The standalone edition can be downloaded once, verified, and then used with the network disconnected.
+> Local processing describes application data and cryptographic operations. The hosted page itself is still downloaded from the web. The standalone edition can be downloaded once, verified, and then used with the network disconnected.
 
 The hosting or CDN layer still receives ordinary HTTP connection metadata and may keep access logs or set operational cookies before the static page reaches the browser. That infrastructure is outside the JavaScript application's control. Use the verified standalone file with the network disconnected when this distinction matters to your threat model.
 

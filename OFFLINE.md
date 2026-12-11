@@ -1,6 +1,6 @@
 # Verify and use the offline edition
 
-The standalone `pgp.html` file contains the interface, styles, OpenPGP implementation, and application code in one document. It does not need a server and its Content Security Policy blocks network connections.
+The standalone `pgp.html` file contains the interface, styles, OpenPGP implementation, and application code in one document. It does not need a server and its Content Security Policy blocks network connections and permits executable inline scripts only by their exact SHA-256 hashes. The WebAssembly exception is retained for compatibility.
 
 ## Download from GitHub
 

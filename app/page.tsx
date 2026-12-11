@@ -1,6 +1,6 @@
 "use client"
 
-import { type DragEvent, useState, useSyncExternalStore } from "react"
+import { type DragEvent, useRef, useState, useSyncExternalStore } from "react"
 import * as openpgp from "openpgp"
 import {
   BadgeCheck,
@@ -88,16 +88,7 @@ function GitHubOutline() {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "An unexpected cryptographic error occurred."
-}
-
-function safeFileStem(value: string) {
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-  return normalized || "pgp-key"
+  return error instanceof Error ? error.message.slice(0, 240) : "An unexpected cryptographic error occurred."
 }
 
 function safeOutputFilename(value: string, fallback: string) {
@@ -106,7 +97,7 @@ function safeOutputFilename(value: string, fallback: string) {
     .replaceAll("\\", "/")
     .split("/")
     .pop()
-    ?.replace(/[\u0000-\u001F\u007F]/g, "")
+    ?.replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
     .replace(/[<>:\"|?*]/g, "_")
     .replace(/[. ]+$/g, "")
     .trim()
@@ -151,7 +142,7 @@ async function unlockPrivateKey(armoredKey: string, passphrase: string) {
   let key = await openpgp.readPrivateKey({ armoredKey: armoredKey.trim() })
   if (!key.isDecrypted()) {
     if (!passphrase) throw new Error("Enter the passphrase that protects this private key.")
-    key = await openpgp.decryptKey({ privateKey: key, passphrase })
+    key = await openpgp.decryptKey({ privateKey: key, passphrase, config: { maxArgon2MemoryExponent: 18 } })
   }
   return key
 }
@@ -244,7 +235,7 @@ function isCancelled(error: unknown) {
 async function requestOutputHandle(suggestedName: string) {
   const picker = (window as SaveFilePickerWindow).showSaveFilePicker
   if (!picker) return null
-  return picker({ suggestedName })
+  return picker.call(window, { suggestedName })
 }
 
 async function chooseOutputHandle(suggestedName: string) {
@@ -347,9 +338,11 @@ function ImportFile({
         accept={accept}
         className="sr-only"
         onChange={async (event) => {
-          const file = event.currentTarget.files?.[0]
+          const input = event.currentTarget
+          const file = input.files?.[0]
           if (!file) return
           try {
+            if (file.size > 16 * 1024 * 1024) throw new Error("Text or key imports are limited to 16 MiB. Use the Files workspace for larger attachments.")
             const contents = await file.text()
             if (!contents.trim()) throw new Error("The selected file is empty.")
             setFilename(file.name)
@@ -358,7 +351,7 @@ function ImportFile({
           } catch (error) {
             toast.error(errorMessage(error))
           } finally {
-            event.currentTarget.value = ""
+            input.value = ""
           }
         }}
       />
@@ -473,10 +466,10 @@ function StreamingNote() {
     <div className="streaming-note">
       <ShieldCheck aria-hidden="true" />
       <div>
-        <strong>No app-defined file-size limit</strong>
+        <strong>No fixed attachment-size limit</strong>
         <span>
           Files are processed as streams. {directSave
-            ? "This browser can also write results directly to disk, keeping memory use bounded."
+            ? "This browser can write results directly to disk; some OpenPGP packets still require substantial memory."
             : "This browser buffers downloaded results in memory; for very large files, use a Chromium browser with direct-to-disk saving."}
         </span>
       </div>
@@ -505,7 +498,10 @@ function SecretInput({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        autoComplete="new-password"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
         className="h-11 pr-12"
       />
       <Button
@@ -567,12 +563,22 @@ function GenerateWorkspace() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [passphrase, setPassphrase] = useState("")
-  const [algorithm, setAlgorithm] = useState("curve25519Legacy")
+  const [algorithm, setAlgorithm] = useState("nistP384")
   const [isWorking, setIsWorking] = useState(false)
   const [keys, setKeys] = useState<GeneratedKeys | null>(null)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setter(value)
+    }
+  }
+
   async function generate(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setKeys(null)
     if (!email.trim()) {
       toast.error("Enter the email address to identify this key.")
       return
@@ -592,6 +598,7 @@ function GenerateWorkspace() {
               rsaBits: 4096,
               userIDs: [userID],
               passphrase,
+              config: { s2kIterationCountByte: 255 },
               format: "armored",
             })
           : await openpgp.generateKey({
@@ -599,26 +606,29 @@ function GenerateWorkspace() {
               curve: algorithm as "curve25519Legacy" | "nistP256" | "nistP384" | "nistP521",
               userIDs: [userID],
               passphrase,
+              config: { s2kIterationCountByte: 255 },
               format: "armored",
             })
       const publicKeyObject = await openpgp.readKey({ armoredKey: generated.publicKey })
+      if (operationRevision !== revision.current) return
       setKeys({
         publicKey: generated.publicKey,
         privateKey: generated.privateKey,
         revocationCertificate: generated.revocationCertificate,
         fingerprint: publicKeyObject.getFingerprint().toUpperCase().match(/.{1,4}/g)?.join(" ") ?? "",
-        fileStem: safeFileStem(email),
+        fileStem: "pgp-key",
       })
-      setPassphrase("")
       toast.success("PGP key pair generated entirely in this browser")
     } catch (error) {
       toast.error(`Key generation failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setName("")
     setEmail("")
     setPassphrase("")
@@ -643,9 +653,9 @@ function GenerateWorkspace() {
             <Input
               id="identity-name"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => edit(setName)(event.target.value)}
               placeholder="Your name"
-              autoComplete="name"
+              autoComplete="off"
               className="h-11"
             />
           </div>
@@ -655,9 +665,9 @@ function GenerateWorkspace() {
               id="identity-email"
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => edit(setEmail)(event.target.value)}
               placeholder="you@example.com"
-              autoComplete="email"
+              autoComplete="off"
               required
               className="h-11"
             />
@@ -669,22 +679,22 @@ function GenerateWorkspace() {
           <SecretInput
             id="key-passphrase"
             value={passphrase}
-            onChange={setPassphrase}
+            onChange={edit(setPassphrase)}
             placeholder="At least 12 characters"
           />
-          <p className="field-help">This passphrase cannot be recovered. Store it separately from the private key.</p>
+          <p className="field-help">Use a long, unique, randomly generated passphrase. Length alone does not ensure strength. Store it separately from the private key.</p>
         </div>
 
         <div className="field-group">
           <Label htmlFor="key-algorithm">Algorithm</Label>
-          <Select value={algorithm} onValueChange={setAlgorithm}>
+          <Select value={algorithm} onValueChange={edit(setAlgorithm)}>
             <SelectTrigger id="key-algorithm" className="h-11 w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="curve25519Legacy">Curve25519 (recommended)</SelectItem>
+              <SelectItem value="curve25519Legacy">Curve25519 · compatibility</SelectItem>
               <SelectItem value="nistP256">NIST P-256 · broad compatibility</SelectItem>
-              <SelectItem value="nistP384">NIST P-384</SelectItem>
+              <SelectItem value="nistP384">NIST P-384 · classical default</SelectItem>
               <SelectItem value="nistP521">NIST P-521</SelectItem>
               <SelectItem value="rsa4096">RSA 4096 (legacy compatibility)</SelectItem>
             </SelectContent>
@@ -696,7 +706,7 @@ function GenerateWorkspace() {
             {isWorking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
             {isWorking ? "Generating…" : "Generate key pair"}
           </Button>
-          <Button type="button" variant="ghost" size="lg" onClick={clear}>
+          <Button type="button" variant="ghost" size="lg" onClick={clear} disabled={isWorking}>
             <Trash2 aria-hidden="true" />
             Clear
           </Button>
@@ -727,7 +737,7 @@ function GenerateWorkspace() {
             title="Private key"
             value={keys.privateKey}
             filename={`${keys.fileStem}-private.asc`}
-            warning="Keep this file private. Anyone with it and its passphrase can decrypt your messages."
+            warning="Keep this file private. Anyone with it and its passphrase can decrypt your messages. Avoid copying secret keys to a synced clipboard."
           />
           <ResultBlock
             title="Revocation certificate"
@@ -749,8 +759,19 @@ function EncryptWorkspace() {
   const [encrypted, setEncrypted] = useState("")
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setEncrypted("")
+      setter(value)
+    }
+  }
+
   async function encrypt(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setEncrypted("")
     if (!publicKey.trim() || !message) {
       toast.error("Add the recipient’s public key and a message.")
       return
@@ -771,16 +792,19 @@ function EncryptWorkspace() {
         signingKeys: signingKey,
         format: "armored",
       })
+      if (operationRevision !== revision.current) return
       setEncrypted(ciphertext)
       toast.success(signMessage ? "Message encrypted and signed locally" : "Message encrypted locally")
     } catch (error) {
       toast.error(`Encryption failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setPublicKey("")
     setMessage("")
     setSignMessage(false)
@@ -804,12 +828,12 @@ function EncryptWorkspace() {
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="recipient-key">Recipient’s public key</Label>
-            <ImportFile id="recipient-key-file" label="Load key attachment" accept={keyFileTypes} onLoad={setPublicKey} />
+            <ImportFile id="recipient-key-file" label="Load key attachment" accept={keyFileTypes} onLoad={edit(setPublicKey)} />
           </div>
           <Textarea
             id="recipient-key"
             value={publicKey}
-            onChange={(event) => setPublicKey(event.target.value)}
+            onChange={(event) => edit(setPublicKey)(event.target.value)}
             placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
             spellCheck={false}
             className="code-field min-h-40"
@@ -820,11 +844,11 @@ function EncryptWorkspace() {
           <Checkbox
             id="sign-encrypted-message"
             checked={signMessage}
-            onCheckedChange={(checked) => setSignMessage(checked === true)}
+            onCheckedChange={(checked) => edit(setSignMessage)(checked === true)}
           />
           <div>
             <Label htmlFor="sign-encrypted-message">Sign with my private key</Label>
-            <p>Lets the recipient verify who sent the message and that it was not altered.</p>
+            <p>Lets the recipient verify the signature against a trusted public key; it does not establish a real-world identity.</p>
           </div>
         </div>
 
@@ -837,13 +861,13 @@ function EncryptWorkspace() {
                   id="encrypt-signing-key-file"
                   label="Load private key"
                   accept={keyFileTypes}
-                  onLoad={setPrivateKey}
+                  onLoad={edit(setPrivateKey)}
                 />
               </div>
               <Textarea
                 id="encrypt-signing-key"
                 value={privateKey}
-                onChange={(event) => setPrivateKey(event.target.value)}
+                onChange={(event) => edit(setPrivateKey)(event.target.value)}
                 placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
                 spellCheck={false}
                 autoComplete="off"
@@ -855,7 +879,7 @@ function EncryptWorkspace() {
               <SecretInput
                 id="encrypt-sign-passphrase"
                 value={passphrase}
-                onChange={setPassphrase}
+                onChange={edit(setPassphrase)}
                 placeholder="Your private-key passphrase"
               />
             </div>
@@ -869,13 +893,13 @@ function EncryptWorkspace() {
               id="plain-message-file"
               label="Load text file"
               accept=".txt,.md,.asc,text/plain,text/markdown"
-              onLoad={setMessage}
+              onLoad={edit(setMessage)}
             />
           </div>
           <Textarea
             id="plain-message"
             value={message}
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => edit(setMessage)(event.target.value)}
             placeholder="Write or paste the message to encrypt…"
             className="min-h-44"
           />
@@ -886,7 +910,7 @@ function EncryptWorkspace() {
             {isWorking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
             {isWorking ? "Encrypting…" : "Encrypt message"}
           </Button>
-          <Button type="button" variant="ghost" size="lg" onClick={clear}>
+          <Button type="button" variant="ghost" size="lg" onClick={clear} disabled={isWorking}>
             <Trash2 aria-hidden="true" />
             Clear
           </Button>
@@ -901,7 +925,7 @@ function EncryptWorkspace() {
           <li>Encrypt the message on this page.</li>
           <li>Download the encrypted `.asc` file and attach it to your email.</li>
         </ol>
-        <p>Email providers will see the attachment, but not its encrypted contents.</p>
+        <p>Verify the recipient’s full public-key fingerprint through a separate trusted channel before encryption. Email providers can see the attachment name and other message metadata.</p>
       </aside>
 
       {encrypted ? (
@@ -928,8 +952,19 @@ function DecryptWorkspace() {
   const [unverifiedSignature, setUnverifiedSignature] = useState(false)
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setDecrypted(""); setVerification(null); setUnverifiedSignature(false)
+      setter(value)
+    }
+  }
+
   async function decrypt(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setDecrypted(""); setVerification(null); setUnverifiedSignature(false)
     if (!encryptedMessage.trim() || !privateKey.trim()) {
       toast.error("Add the encrypted message and its corresponding private key.")
       return
@@ -947,14 +982,17 @@ function DecryptWorkspace() {
       const verificationKey = verifySender ? await readPublicKey(senderPublicKey) : undefined
       const messageObject = await openpgp.readMessage({ armoredMessage: encryptedMessage.trim() })
       const result = await openpgp.decrypt({
+        config: { allowUnauthenticatedMessages: false, allowUnauthenticatedStream: false, maxDecompressedMessageSize: 1024 ** 3 },
         message: messageObject,
         decryptionKeys: decryptionKey,
         verificationKeys: verificationKey,
         expectSigned: verifySender || undefined,
         format: "utf8",
       })
+      if (operationRevision !== revision.current) return
       if (verifySender && verificationKey) {
         const keyIds = await verifySignatureChecks(result.signatures)
+        if (operationRevision !== revision.current) return
         setVerification({ fingerprint: groupedFingerprint(verificationKey), keyIds })
       } else {
         setUnverifiedSignature(result.signatures.length > 0)
@@ -964,11 +1002,13 @@ function DecryptWorkspace() {
     } catch (error) {
       toast.error(`Decryption failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setEncryptedMessage("")
     setPrivateKey("")
     setPassphrase("")
@@ -996,13 +1036,13 @@ function DecryptWorkspace() {
               id="encrypted-message-file"
               label="Load encrypted attachment"
               accept={messageFileTypes}
-              onLoad={setEncryptedMessage}
+              onLoad={edit(setEncryptedMessage)}
             />
           </div>
           <Textarea
             id="encrypted-message"
             value={encryptedMessage}
-            onChange={(event) => setEncryptedMessage(event.target.value)}
+            onChange={(event) => edit(setEncryptedMessage)(event.target.value)}
             placeholder="-----BEGIN PGP MESSAGE-----"
             spellCheck={false}
             className="code-field min-h-40"
@@ -1013,7 +1053,7 @@ function DecryptWorkspace() {
           <Checkbox
             id="verify-encrypted-message"
             checked={verifySender}
-            onCheckedChange={(checked) => setVerifySender(checked === true)}
+            onCheckedChange={(checked) => edit(setVerifySender)(checked === true)}
           />
           <div>
             <Label htmlFor="verify-encrypted-message">Verify the sender’s signature</Label>
@@ -1030,13 +1070,13 @@ function DecryptWorkspace() {
                   id="decrypt-verification-key-file"
                   label="Load public key"
                   accept={keyFileTypes}
-                  onLoad={setSenderPublicKey}
+                  onLoad={edit(setSenderPublicKey)}
                 />
               </div>
               <Textarea
                 id="decrypt-verification-key"
                 value={senderPublicKey}
-                onChange={(event) => setSenderPublicKey(event.target.value)}
+                onChange={(event) => edit(setSenderPublicKey)(event.target.value)}
                 placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
                 spellCheck={false}
                 className="code-field min-h-36"
@@ -1048,12 +1088,12 @@ function DecryptWorkspace() {
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="private-key">Your private key</Label>
-            <ImportFile id="private-key-file" label="Load private-key attachment" accept={keyFileTypes} onLoad={setPrivateKey} />
+            <ImportFile id="private-key-file" label="Load private-key attachment" accept={keyFileTypes} onLoad={edit(setPrivateKey)} />
           </div>
           <Textarea
             id="private-key"
             value={privateKey}
-            onChange={(event) => setPrivateKey(event.target.value)}
+            onChange={(event) => edit(setPrivateKey)(event.target.value)}
             placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
             spellCheck={false}
             autoComplete="off"
@@ -1068,7 +1108,7 @@ function DecryptWorkspace() {
           <SecretInput
             id="decrypt-passphrase"
             value={passphrase}
-            onChange={setPassphrase}
+            onChange={edit(setPassphrase)}
             placeholder="Your private-key passphrase"
           />
         </div>
@@ -1078,7 +1118,7 @@ function DecryptWorkspace() {
             {isWorking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <UnlockKeyhole aria-hidden="true" />}
             {isWorking ? "Decrypting…" : "Decrypt message"}
           </Button>
-          <Button type="button" variant="ghost" size="lg" onClick={clear}>
+          <Button type="button" variant="ghost" size="lg" onClick={clear} disabled={isWorking}>
             <Trash2 aria-hidden="true" />
             Clear
           </Button>
@@ -1111,8 +1151,19 @@ function SignTextPanel() {
   const [signedMessage, setSignedMessage] = useState("")
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setSignedMessage("")
+      setter(value)
+    }
+  }
+
   async function sign(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setSignedMessage("")
     if (!message || !privateKey.trim()) {
       toast.error("Add a message and your private signing key.")
       return
@@ -1123,16 +1174,19 @@ function SignTextPanel() {
       const signingKey = await unlockPrivateKey(privateKey, passphrase)
       const cleartextMessage = await openpgp.createCleartextMessage({ text: message })
       const result = await openpgp.sign({ message: cleartextMessage, signingKeys: signingKey, format: "armored" })
+      if (operationRevision !== revision.current) return
       setSignedMessage(result)
       toast.success("Message signed locally")
     } catch (error) {
       toast.error(`Signing failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setMessage("")
     setPrivateKey("")
     setPassphrase("")
@@ -1150,13 +1204,13 @@ function SignTextPanel() {
               id="message-to-sign-file"
               label="Load text file"
               accept=".txt,.md,.asc,text/plain,text/markdown"
-              onLoad={setMessage}
+              onLoad={edit(setMessage)}
             />
           </div>
           <Textarea
             id="message-to-sign"
             value={message}
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => edit(setMessage)(event.target.value)}
             placeholder="Write or paste the message to sign…"
             className="min-h-44"
           />
@@ -1165,12 +1219,12 @@ function SignTextPanel() {
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="text-signing-key">Your private signing key</Label>
-            <ImportFile id="text-signing-key-file" label="Load private key" accept={keyFileTypes} onLoad={setPrivateKey} />
+            <ImportFile id="text-signing-key-file" label="Load private key" accept={keyFileTypes} onLoad={edit(setPrivateKey)} />
           </div>
           <Textarea
             id="text-signing-key"
             value={privateKey}
-            onChange={(event) => setPrivateKey(event.target.value)}
+            onChange={(event) => edit(setPrivateKey)(event.target.value)}
             placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
             spellCheck={false}
             autoComplete="off"
@@ -1183,7 +1237,7 @@ function SignTextPanel() {
           <SecretInput
             id="text-signing-passphrase"
             value={passphrase}
-            onChange={setPassphrase}
+            onChange={edit(setPassphrase)}
             placeholder="Your private-key passphrase"
           />
         </div>
@@ -1193,7 +1247,7 @@ function SignTextPanel() {
             {isWorking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <PenLine aria-hidden="true" />}
             {isWorking ? "Signing…" : "Sign message"}
           </Button>
-          <Button type="button" variant="ghost" size="lg" onClick={clear}>
+          <Button type="button" variant="ghost" size="lg" onClick={clear} disabled={isWorking}>
             <Trash2 aria-hidden="true" /> Clear
           </Button>
         </div>
@@ -1226,8 +1280,19 @@ function VerifyTextPanel() {
   const [verification, setVerification] = useState<SignatureSummary | null>(null)
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setVerifiedText(""); setVerification(null)
+      setter(value)
+    }
+  }
+
   async function verify(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setVerifiedText(""); setVerification(null)
     if (!signedMessage.trim() || !publicKey.trim()) {
       toast.error("Add the signed message and the sender’s public key.")
       return
@@ -1241,6 +1306,7 @@ function VerifyTextPanel() {
       const messageObject = await openpgp.readCleartextMessage({ cleartextMessage: signedMessage.trim() })
       const result = await openpgp.verify({ message: messageObject, verificationKeys: verificationKey })
       const keyIds = await verifySignatureChecks(result.signatures)
+      if (operationRevision !== revision.current) return
       setVerification({ fingerprint: groupedFingerprint(verificationKey), keyIds })
       setVerifiedText(result.data)
       toast.success("Message signature verified")
@@ -1252,6 +1318,7 @@ function VerifyTextPanel() {
   }
 
   function clear() {
+    revision.current++
     setSignedMessage("")
     setPublicKey("")
     setVerifiedText("")
@@ -1269,13 +1336,13 @@ function VerifyTextPanel() {
               id="signed-text-message-file"
               label="Load signed attachment"
               accept={messageFileTypes}
-              onLoad={setSignedMessage}
+              onLoad={edit(setSignedMessage)}
             />
           </div>
           <Textarea
             id="signed-text-message"
             value={signedMessage}
-            onChange={(event) => setSignedMessage(event.target.value)}
+            onChange={(event) => edit(setSignedMessage)(event.target.value)}
             placeholder="-----BEGIN PGP SIGNED MESSAGE-----"
             spellCheck={false}
             className="code-field min-h-44"
@@ -1285,12 +1352,12 @@ function VerifyTextPanel() {
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="text-verification-key">Sender’s public key</Label>
-            <ImportFile id="text-verification-key-file" label="Load public key" accept={keyFileTypes} onLoad={setPublicKey} />
+            <ImportFile id="text-verification-key-file" label="Load public key" accept={keyFileTypes} onLoad={edit(setPublicKey)} />
           </div>
           <Textarea
             id="text-verification-key"
             value={publicKey}
-            onChange={(event) => setPublicKey(event.target.value)}
+            onChange={(event) => edit(setPublicKey)(event.target.value)}
             placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
             spellCheck={false}
             className="code-field min-h-40"
@@ -1302,7 +1369,7 @@ function VerifyTextPanel() {
             {isWorking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <BadgeCheck aria-hidden="true" />}
             {isWorking ? "Verifying…" : "Verify signature"}
           </Button>
-          <Button type="button" variant="ghost" size="lg" onClick={clear}>
+          <Button type="button" variant="ghost" size="lg" onClick={clear} disabled={isWorking}>
             <Trash2 aria-hidden="true" /> Clear
           </Button>
         </div>
@@ -1359,8 +1426,19 @@ function EncryptFilePanel() {
   const [completion, setCompletion] = useState("")
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setCompletion("")
+      setter(value)
+    }
+  }
+
   async function encrypt(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setCompletion("")
     if (!file || !publicKey.trim()) {
       toast.error("Choose a file and add the recipient’s public key.")
       return
@@ -1370,11 +1448,13 @@ function EncryptFilePanel() {
       return
     }
 
+    setIsWorking(true)
     const outputName = encryptedFilename(file.name)
     let handle: LocalFileHandle | null
     try {
       handle = await chooseOutputHandle(outputName)
     } catch (error) {
+      setIsWorking(false)
       if (isCancelled(error)) return
       toast.error(errorMessage(error))
       return
@@ -1401,18 +1481,22 @@ function EncryptFilePanel() {
         filename: outputName,
         type: "application/pgp-encrypted",
         handle,
+        beforeCommit: async () => { if (operationRevision !== revision.current) throw new Error("Inputs changed during processing; output was not committed.") },
       })
+      if (operationRevision !== revision.current) return
       setProgress(100)
       setCompletion(`${outputName} ${mode === "streamed" ? "was written directly to disk" : "was sent to your browser downloads"}.`)
       toast.success(signFile ? "File encrypted and signed locally" : "File encrypted locally")
     } catch (error) {
       toast.error(`File encryption failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setFile(null)
     setPublicKey("")
     setSignFile(false)
@@ -1426,17 +1510,17 @@ function EncryptFilePanel() {
   return (
     <div className="workspace-grid action-panel">
       <form onSubmit={encrypt} className="space-y-5" aria-busy={isWorking}>
-        <BinaryFilePicker id="file-to-encrypt" label="Choose a file to encrypt" file={file} onSelect={setFile} />
+        <BinaryFilePicker id="file-to-encrypt" label="Choose a file to encrypt" file={file} onSelect={edit(setFile)} />
 
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="file-recipient-key">Recipient’s public key</Label>
-            <ImportFile id="file-recipient-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={setPublicKey} />
+            <ImportFile id="file-recipient-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={edit(setPublicKey)} />
           </div>
           <Textarea
             id="file-recipient-key"
             value={publicKey}
-            onChange={(event) => setPublicKey(event.target.value)}
+            onChange={(event) => edit(setPublicKey)(event.target.value)}
             placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
             spellCheck={false}
             className="code-field min-h-36"
@@ -1444,7 +1528,7 @@ function EncryptFilePanel() {
         </div>
 
         <div className="option-card">
-          <Checkbox id="sign-encrypted-file" checked={signFile} onCheckedChange={(checked) => setSignFile(checked === true)} />
+          <Checkbox id="sign-encrypted-file" checked={signFile} onCheckedChange={(checked) => edit(setSignFile)(checked === true)} />
           <div>
             <Label htmlFor="sign-encrypted-file">Encrypt and sign in one operation</Label>
             <p>The recipient can decrypt the file and verify your signature with your public key.</p>
@@ -1460,13 +1544,13 @@ function EncryptFilePanel() {
                   id="file-encrypt-signing-key-attachment"
                   label="Load private key"
                   accept={keyFileTypes}
-                  onLoad={setPrivateKey}
+                  onLoad={edit(setPrivateKey)}
                 />
               </div>
               <Textarea
                 id="file-encrypt-signing-key"
                 value={privateKey}
-                onChange={(event) => setPrivateKey(event.target.value)}
+                onChange={(event) => edit(setPrivateKey)(event.target.value)}
                 placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
                 spellCheck={false}
                 autoComplete="off"
@@ -1478,7 +1562,7 @@ function EncryptFilePanel() {
               <SecretInput
                 id="file-encrypt-signing-passphrase"
                 value={passphrase}
-                onChange={setPassphrase}
+                onChange={edit(setPassphrase)}
                 placeholder="Your private-key passphrase"
               />
             </div>
@@ -1524,8 +1608,19 @@ function DecryptFilePanel() {
   const [verification, setVerification] = useState<SignatureSummary | null>(null)
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setCompletion(""); setVerification(null)
+      setter(value)
+    }
+  }
+
   async function decrypt(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setCompletion(""); setVerification(null)
     if (!file || !privateKey.trim()) {
       toast.error("Choose an encrypted file and add your private key.")
       return
@@ -1535,11 +1630,13 @@ function DecryptFilePanel() {
       return
     }
 
+    setIsWorking(true)
     const suggestedName = decryptedFilename(file.name)
     let handle: LocalFileHandle | null
     try {
       handle = await chooseOutputHandle(suggestedName)
     } catch (error) {
+      setIsWorking(false)
       if (isCancelled(error)) return
       toast.error(errorMessage(error))
       return
@@ -1554,26 +1651,30 @@ function DecryptFilePanel() {
       const verificationKey = verifySender ? await readPublicKey(senderPublicKey) : undefined
       const message = await readFileMessage(file, setProgress)
       const result = await openpgp.decrypt({
+        config: { allowUnauthenticatedMessages: false, allowUnauthenticatedStream: false, maxDecompressedMessageSize: 1024 ** 3 },
         message,
         decryptionKeys: decryptionKey,
         verificationKeys: verificationKey,
         expectSigned: verifySender || undefined,
         format: "binary",
       })
-      const outputName = safeOutputFilename(result.filename, suggestedName)
+      const outputName = handle ? suggestedName : safeOutputFilename(result.filename, suggestedName)
       let verifiedSummary: SignatureSummary | null = null
       const mode = await writeBinaryOutput({
         output: result.data,
         filename: outputName,
         type: "application/octet-stream",
         handle,
-        beforeCommit: verifySender && verificationKey
-          ? async () => {
+        beforeCommit: async () => {
+          if (operationRevision !== revision.current) throw new Error("Inputs changed during processing; output was not committed.")
+          if (verifySender && verificationKey) {
               const keyIds = await verifySignatureChecks(result.signatures)
               verifiedSummary = { fingerprint: groupedFingerprint(verificationKey), keyIds }
-            }
-          : undefined,
+          }
+          if (operationRevision !== revision.current) throw new Error("Inputs changed during processing; output was not committed.")
+        },
       })
+      if (operationRevision !== revision.current) return
       setProgress(100)
       setVerification(verifiedSummary)
       setCompletion(`${outputName} ${mode === "streamed" ? "was written directly to disk" : "was sent to your browser downloads"}.`)
@@ -1581,11 +1682,13 @@ function DecryptFilePanel() {
     } catch (error) {
       toast.error(`File decryption failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setFile(null)
     setPrivateKey("")
     setPassphrase("")
@@ -1605,18 +1708,18 @@ function DecryptFilePanel() {
           label="Choose an encrypted .pgp, .gpg, or .asc file"
           file={file}
           accept=".pgp,.gpg,.asc,application/pgp-encrypted,application/octet-stream"
-          onSelect={setFile}
+          onSelect={edit(setFile)}
         />
 
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="file-decryption-key">Your private key</Label>
-            <ImportFile id="file-decryption-key-attachment" label="Load private key" accept={keyFileTypes} onLoad={setPrivateKey} />
+            <ImportFile id="file-decryption-key-attachment" label="Load private key" accept={keyFileTypes} onLoad={edit(setPrivateKey)} />
           </div>
           <Textarea
             id="file-decryption-key"
             value={privateKey}
-            onChange={(event) => setPrivateKey(event.target.value)}
+            onChange={(event) => edit(setPrivateKey)(event.target.value)}
             placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
             spellCheck={false}
             autoComplete="off"
@@ -1629,13 +1732,13 @@ function DecryptFilePanel() {
           <SecretInput
             id="file-decryption-passphrase"
             value={passphrase}
-            onChange={setPassphrase}
+            onChange={edit(setPassphrase)}
             placeholder="Your private-key passphrase"
           />
         </div>
 
         <div className="option-card">
-          <Checkbox id="verify-decrypted-file" checked={verifySender} onCheckedChange={(checked) => setVerifySender(checked === true)} />
+          <Checkbox id="verify-decrypted-file" checked={verifySender} onCheckedChange={(checked) => edit(setVerifySender)(checked === true)} />
           <div>
             <Label htmlFor="verify-decrypted-file">Require a valid sender signature</Label>
             <p>The output is committed only after the embedded signature has been checked.</p>
@@ -1647,12 +1750,12 @@ function DecryptFilePanel() {
             <div className="field-group">
               <div className="field-heading">
                 <Label htmlFor="file-sender-key">Sender’s public key</Label>
-                <ImportFile id="file-sender-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={setSenderPublicKey} />
+                <ImportFile id="file-sender-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={edit(setSenderPublicKey)} />
               </div>
               <Textarea
                 id="file-sender-key"
                 value={senderPublicKey}
-                onChange={(event) => setSenderPublicKey(event.target.value)}
+                onChange={(event) => edit(setSenderPublicKey)(event.target.value)}
                 placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
                 spellCheck={false}
                 className="code-field min-h-36"
@@ -1677,7 +1780,7 @@ function DecryptFilePanel() {
       <aside className="guidance-card warning-card">
         <ShieldCheck className="size-6 text-primary" aria-hidden="true" />
         <h3>Keep the secret key local</h3>
-        <p>Your private key, passphrase, encrypted file, and decrypted output never leave this browser.</p>
+        <p>The application does not upload your private key, passphrase or files. Local downloads, clipboard and your device remain outside its protection.</p>
       </aside>
 
       {completion ? (
@@ -1699,8 +1802,19 @@ function SignFilePanel() {
   const [progress, setProgress] = useState(0)
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setSignature("")
+      setter(value)
+    }
+  }
+
   async function sign(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setSignature("")
     if (!file || !privateKey.trim()) {
       toast.error("Choose a file and add your private signing key.")
       return
@@ -1721,18 +1835,22 @@ function SignFilePanel() {
         detached: true,
         format: "armored",
       })
-      setSignature(await collectText(output))
+      const signatureResult = await collectText(output)
+      if (operationRevision !== revision.current) return
+      setSignature(signatureResult)
       setSignatureFilename(`${safeOutputFilename(file.name, "attachment")}.sig.asc`)
       setProgress(100)
       toast.success("Detached file signature created locally")
     } catch (error) {
       toast.error(`File signing failed: ${errorMessage(error)}`)
     } finally {
+      if (operationRevision === revision.current) setPassphrase("")
       setIsWorking(false)
     }
   }
 
   function clear() {
+    revision.current++
     setFile(null)
     setPrivateKey("")
     setPassphrase("")
@@ -1744,17 +1862,17 @@ function SignFilePanel() {
   return (
     <div className="workspace-grid action-panel">
       <form onSubmit={sign} className="space-y-5" aria-busy={isWorking}>
-        <BinaryFilePicker id="file-to-sign" label="Choose a file to sign" file={file} onSelect={setFile} />
+        <BinaryFilePicker id="file-to-sign" label="Choose a file to sign" file={file} onSelect={edit(setFile)} />
 
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="file-signing-key">Your private signing key</Label>
-            <ImportFile id="file-signing-key-attachment" label="Load private key" accept={keyFileTypes} onLoad={setPrivateKey} />
+            <ImportFile id="file-signing-key-attachment" label="Load private key" accept={keyFileTypes} onLoad={edit(setPrivateKey)} />
           </div>
           <Textarea
             id="file-signing-key"
             value={privateKey}
-            onChange={(event) => setPrivateKey(event.target.value)}
+            onChange={(event) => edit(setPrivateKey)(event.target.value)}
             placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
             spellCheck={false}
             autoComplete="off"
@@ -1767,7 +1885,7 @@ function SignFilePanel() {
           <SecretInput
             id="file-signing-passphrase"
             value={passphrase}
-            onChange={setPassphrase}
+            onChange={edit(setPassphrase)}
             placeholder="Your private-key passphrase"
           />
         </div>
@@ -1813,8 +1931,19 @@ function VerifyFilePanel() {
   const [progress, setProgress] = useState(0)
   const [isWorking, setIsWorking] = useState(false)
 
+  const revision = useRef(0)
+  function edit<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      revision.current++
+      setVerification(null)
+      setter(value)
+    }
+  }
+
   async function verify(event: React.FormEvent) {
     event.preventDefault()
+    const operationRevision = revision.current
+    setVerification(null)
     if (!file || !signature.trim() || !publicKey.trim()) {
       toast.error("Choose the original file, its detached signature, and the sender’s public key.")
       return
@@ -1838,6 +1967,7 @@ function VerifyFilePanel() {
       })
       await consumeBinary(result.data)
       const keyIds = await verifySignatureChecks(result.signatures)
+      if (operationRevision !== revision.current) return
       setVerification({ fingerprint: groupedFingerprint(verificationKey), keyIds })
       setProgress(100)
       toast.success("File signature verified")
@@ -1849,6 +1979,7 @@ function VerifyFilePanel() {
   }
 
   function clear() {
+    revision.current++
     setFile(null)
     setSignature("")
     setPublicKey("")
@@ -1860,7 +1991,7 @@ function VerifyFilePanel() {
   return (
     <div className="workspace-grid action-panel">
       <form onSubmit={verify} className="space-y-5" aria-busy={isWorking}>
-        <BinaryFilePicker id="file-to-verify" label="Choose the original file" file={file} onSelect={setFile} />
+        <BinaryFilePicker id="file-to-verify" label="Choose the original file" file={file} onSelect={edit(setFile)} />
 
         <div className="field-group">
           <div className="field-heading">
@@ -1869,13 +2000,13 @@ function VerifyFilePanel() {
               id="detached-file-signature-attachment"
               label="Load .sig.asc"
               accept={signatureFileTypes}
-              onLoad={setSignature}
+              onLoad={edit(setSignature)}
             />
           </div>
           <Textarea
             id="detached-file-signature"
             value={signature}
-            onChange={(event) => setSignature(event.target.value)}
+            onChange={(event) => edit(setSignature)(event.target.value)}
             placeholder="-----BEGIN PGP SIGNATURE-----"
             spellCheck={false}
             className="code-field min-h-36"
@@ -1885,12 +2016,12 @@ function VerifyFilePanel() {
         <div className="field-group">
           <div className="field-heading">
             <Label htmlFor="file-verification-key">Sender’s public key</Label>
-            <ImportFile id="file-verification-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={setPublicKey} />
+            <ImportFile id="file-verification-key-attachment" label="Load public key" accept={keyFileTypes} onLoad={edit(setPublicKey)} />
           </div>
           <Textarea
             id="file-verification-key"
             value={publicKey}
-            onChange={(event) => setPublicKey(event.target.value)}
+            onChange={(event) => edit(setPublicKey)(event.target.value)}
             placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
             spellCheck={false}
             className="code-field min-h-36"
@@ -1983,15 +2114,23 @@ export default function Home() {
           <div>
             <h1>OpenPGP encryption, right in your browser.</h1>
             <p>Generate keys, encrypt, decrypt, sign, and verify messages or attachments.</p>
-            <p>Nothing leaves your device.</p>
+            <p>Cryptographic operations run locally.</p>
           </div>
         </section>
 
         <section className="privacy-note" aria-label="Privacy information">
           <ShieldCheck aria-hidden="true" />
           <div>
-            <strong>Your data never leaves this device</strong>
+            <strong>Your cryptographic data is processed locally</strong>
             <span>All cryptographic operations run locally. No application accounts, uploads, telemetry, or persistent browser storage.</span>
+          </div>
+        </section>
+
+        <section className="privacy-note warning-card" aria-label="Cryptography notice">
+          <ShieldCheck aria-hidden="true" />
+          <div>
+            <strong>OpenPGP is classical cryptography, not post-quantum protection.</strong>
+            <span>In light of <a href="https://www.anthropic.com/news/joint-statement-cryptography" target="_blank" rel="noopener noreferrer" className="underline">recent developments</a>, avoid classical PGP for new long-lived sensitive data. P-384 is the conservative classical default; no offered algorithm is quantum-resistant. Existing keys remain supported.</span>
           </div>
         </section>
 

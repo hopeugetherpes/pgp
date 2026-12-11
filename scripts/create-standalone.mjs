@@ -50,13 +50,13 @@ const offlinePolicy = [
   "media-src data: blob:",
   "font-src data:",
   "style-src 'unsafe-inline' data:",
-  "script-src 'unsafe-inline' 'wasm-unsafe-eval'",
+  "script-src 'wasm-unsafe-eval' __SCRIPT_HASHES__",
+  "script-src-attr 'none'",
   "worker-src blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-src 'none'",
-  "frame-ancestors 'none'",
   "manifest-src 'none'",
 ].join("; ")
 
@@ -108,6 +108,14 @@ for (const match of [...html.matchAll(/<script\b([^>]*)src="([^"]+)"([^>]*)><\/s
   const attributes = `${match[1]}${match[3]}`.replace(/\s*crossorigin(?:="[^"]*")?/gi, "")
   const replacement = `<script${attributes}>${escapeScript(script)}</script>`
   html = `${html.slice(0, match.index)}${replacement}${html.slice((match.index ?? 0) + match[0].length)}`
+}
+
+const inlineScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+if (!inlineScripts.length) throw new Error("Missing embedded script")
+const hashes = inlineScripts.map((match) => "'sha256-" + createHash("sha256").update(match[1].replace(/\r\n?/g, "\n")).digest("base64") + "'")
+html = html.replace("__SCRIPT_HASHES__", [...new Set(hashes)].join(" "))
+if (html.includes("__SCRIPT_HASHES__") || !html.includes("script-src-attr 'none'") || !html.includes(hashes[0])) {
+  throw new Error("Standalone CSP was not installed")
 }
 
 if (/<(?:script|img|source|video|audio)\b[^>]*\bsrc="(?!data:|blob:)[^"]+"/i.test(html)) {
