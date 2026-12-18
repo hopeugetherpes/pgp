@@ -44,6 +44,7 @@ PGP makes the essential OpenPGP workflows understandable and accessible from a m
 - 🌐 **Local Processing** — No accounts, uploads, analytics, telemetry, APIs, or cryptographic backend
 - 🎯 **Zero Knowledge** — There is no server-side component capable of receiving your keys, files, messages, or passphrases
 - 📱 **Cross-Platform** — Works in modern desktop and mobile browsers
+- 🌙 **Dark by default** — Switch between dark and light appearance using the header lightbulb. No browser storage is used for the theme.
 - 🆓 **[Open Source](https://github.com/hopeugetherpes/pgp)** — Fully auditable code released under the [CC0](LICENSE) public-domain dedication
 
 ## 📖 Usage

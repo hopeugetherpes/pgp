@@ -14,6 +14,7 @@ import {
   FileUp,
   KeyRound,
   LoaderCircle,
+  Lightbulb,
   LockKeyhole,
   Mail,
   PenLine,
@@ -536,7 +537,7 @@ function ResultBlock({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold">{title}</h3>
-          {warning ? <p className="mt-1 text-sm text-amber-700">{warning}</p> : null}
+          {warning ? <p className="mt-1 text-sm password-warning">{warning}</p> : null}
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => copyText(value, title)}>
@@ -2085,6 +2086,13 @@ function FilesWorkspace() {
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace>("generate")
+  const [theme, setTheme] = useState<"dark" | "light">("dark")
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark"
+    document.documentElement.classList.toggle("dark", next === "dark")
+    setTheme(next)
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -2095,6 +2103,15 @@ export default function Home() {
             <strong>PGP</strong>
           </a>
           <div className="header-actions">
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              <Lightbulb aria-hidden="true" />
+            </button>
             <a
               className="github-mark"
               href="https://github.com/hopeugetherpes/pgp"
@@ -2201,7 +2218,7 @@ export default function Home() {
           </div>
         </footer>
       </main>
-      <Toaster position="bottom-center" richColors closeButton />
+      <Toaster theme={theme} position="bottom-center" richColors closeButton />
     </div>
   )
 }
