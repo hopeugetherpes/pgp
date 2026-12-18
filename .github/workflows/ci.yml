@@ -75,7 +75,7 @@ jobs:
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v1.0.1-offline.20261219
+          TAG: v1.0.2-offline.20261219
         run: |
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -84,9 +84,9 @@ jobs:
           fi
           PGP_SOURCE_COMMIT="$GITHUB_SHA" node scripts/create-standalone.mjs
           (cd dist && sha256sum -c pgp.html.sha256)
-          test "$(sha256sum dist/pgp.html | cut -d' ' -f1)" = 706d09591e8a2b938cea33f9975e01f95fedb0ed4a33824c77e4834db66c2bf7
+          test "$(sha256sum dist/pgp.html | cut -d' ' -f1)" = 5198fd0ee293bc8b903e1ba3bc8ee3a751066edd89edab6869e92e4632ab5700
           gh release create "$TAG" \
             dist/pgp.html dist/pgp.html.sha256 dist/pgp.html.source.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "PGP Offline — Dark Mode Edition" \
+            --title "PGP Offline — Dark Mode Edition (verified downloads)" \
             --notes "Dark mode is enabled by default with a lightbulb toggle, without persisting user preferences. The portable edition retains the hash-restricted offline Content Security Policy and local-only cryptographic workflows. Download pgp.html and verify its SHA-256 checksum before opening it offline. The checksum is not a digital signature. See SECURITY_AUDIT.md and OFFLINE.md for scope, limitations, and verification instructions. Classical OpenPGP keys are not post-quantum secure."

@@ -2192,15 +2192,15 @@ export default function Home() {
             </p>
             <p className="footer-download" data-offline-download>
               <a
-                href="https://pgp-offline.anatole.co/pgp.html"
-                download="PGP.html"
+                href="https://github.com/hopeugetherpes/pgp/releases/latest/download/pgp.html"
+                download="pgp.html"
                 aria-label="Download PGP as a standalone offline HTML file"
               >
                 Save offline .html
               </a>{" "}
               ·{" "}
               <a
-                href="https://pgp-offline.anatole.co/pgp.html.sha256"
+                href="https://github.com/hopeugetherpes/pgp/releases/latest/download/pgp.html.sha256"
                 download="pgp.html.sha256"
                 aria-label="Download the SHA-256 checksum for the standalone PGP file"
               >

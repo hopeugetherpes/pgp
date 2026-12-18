@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://pgp-offline.anatole.co"><strong>Open PGP</strong></a>
   ·
-  <a href="dist/pgp.html"><strong>Download the standalone app</strong></a>
+  <a href="https://github.com/hopeugetherpes/pgp/releases/latest"><strong>Download the standalone app</strong></a>
   
 </p>
 

@@ -4,7 +4,7 @@ The standalone `pgp.html` file contains the interface, styles, OpenPGP implement
 
 ## Download from GitHub
 
-Download both files from the same source revision:
+Download both files from the same [GitHub release](https://github.com/hopeugetherpes/pgp/releases/latest). GitHub Releases delivers the checksum-verified standalone artifact. Do not rely on saving the hosted web page or downloading a hosted HTML copy: a hosting provider can add markup to HTML responses and invalidate the digest. The repository also contains the matching build files:
 
 - [`dist/pgp.html`](dist/pgp.html)
 - [`dist/pgp.html.sha256`](dist/pgp.html.sha256)
