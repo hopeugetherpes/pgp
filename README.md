@@ -110,7 +110,9 @@ The detached signature does not contain the original file. Send both the unchang
 
 ### Key and Passphrase Recovery
 
-There is no account, escrow system, recovery email, or “forgot passphrase” option. A lost private key or forgotten passphrase cannot be recovered by this project. This is intentional.
+> [!WARNING]
+> There is no account, escrow system, recovery email, or “forgot passphrase” option. A lost private key or forgotten passphrase cannot be recovered by this project. This is intentional.
+
 
 ### Signatures and Identity
 
@@ -132,7 +134,7 @@ The hosted version must download its static HTML, CSS, and JavaScript before it 
 
 ## Classical cryptography and post-quantum migration
 
-The December 5, 2026 [joint statement](https://www.anthropic.com/news/joint-statement-cryptography) confirms mathematical weaknesses discovered in some existing cryptography but does not publish the affected algorithms or attack details. All key algorithms offered here are classical and must not be treated as post-quantum secure. P-384 is a conservative classical default, not a guarantee against the discoveries or quantum attacks. Existing key formats remain readable; avoid using this app for new long-lived sensitive data requiring post-quantum confidentiality or signatures. Use a reviewed implementation of standardized hybrid/post-quantum cryptography instead. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+The December 5, 2026 [joint statement](https://github.com/hopeugetherpes/pgp/blob/main/public/Joint%20statement%20from%20Anthropic%20and%20OpenAI%20on%20recent%20advances%20in%20cryptography%20_%20Anthropic.pdf) confirms mathematical weaknesses discovered in some existing cryptography but does not publish the affected algorithms or attack details. All key algorithms offered here are classical and must not be treated as post-quantum secure. P-384 is a conservative classical default, not a guarantee against the discoveries or quantum attacks. Existing key formats remain readable; avoid using this app for new long-lived sensitive data requiring post-quantum confidentiality or signatures. Use a reviewed implementation of standardized hybrid/post-quantum cryptography instead. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 
 ## 🛡️ Security Architecture
 
