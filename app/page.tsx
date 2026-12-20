@@ -2147,7 +2147,7 @@ export default function Home() {
           <ShieldCheck aria-hidden="true" />
           <div>
             <strong>OpenPGP is classical cryptography, not post-quantum protection.</strong>
-            <span>In light of <a href="https://www.anthropic.com/news/joint-statement-cryptography" target="_blank" rel="noopener noreferrer" className="underline">recent developments</a>, avoid classical PGP for new long-lived sensitive data. P-384 is the conservative classical default; no offered algorithm is quantum-resistant. Existing keys remain supported.</span>
+            <span>In light of <a href="https://github.com/hopeugetherpes/pgp/blob/main/public/Joint%20statement%20from%20Anthropic%20and%20OpenAI%20on%20recent%20advances%20in%20cryptography%20_%20Anthropic.pdf" target="_blank" rel="noopener noreferrer" className="underline">recent developments</a>, avoid classical PGP for new long-lived sensitive data. P-384 is the conservative classical default; no offered algorithm is quantum-resistant. Existing keys remain supported.</span>
           </div>
         </section>
 

@@ -1,6 +1,6 @@
 PGP standalone release provenance
 
 Artifact: pgp.html
-SHA-256: 1a3a16078b255da330632996421d579f02d5fc36c71edbdc82d879b4bbd53ac5
-Source commit: 9e9749df908747e6a25a451089e2e60ae5d6432d
-Source: https://github.com/hopeugetherpes/pgp/commit/9e9749df908747e6a25a451089e2e60ae5d6432d
+SHA-256: 5198fd0ee293bc8b903e1ba3bc8ee3a751066edd89edab6869e92e4632ab5700
+Source commit: 7d6316f3b7257e808803200199c5fb0b2c62776d
+Source: https://github.com/hopeugetherpes/pgp/commit/7d6316f3b7257e808803200199c5fb0b2c62776d

@@ -56,7 +56,9 @@ assert(commonHeaders["cross-origin-resource-policy"] === "same-origin", "Vercel 
 assert(commonHeaders["cross-origin-opener-policy"] === "same-origin", "Vercel must isolate the browsing context.")
 assert(commonHeaders["cross-origin-embedder-policy"] === "require-corp", "Vercel must require same-origin embedders.")
 
+const statementPdf = "Joint statement from Anthropic and OpenAI on recent advances in cryptography _ Anthropic.pdf"
 const requiredFiles = [
+  statementPdf,
   "index.html",
   "favicon.svg",
   "assets/pgp.css",
@@ -73,9 +75,12 @@ for (const file of requiredFiles) {
 
 const rootEntries = (await readdir(outputDirectory)).sort()
 assert(
-  JSON.stringify(rootEntries) === JSON.stringify(["assets", "favicon.svg", "index.html", "pgp.html", "pgp.html.sha256", "pgp.html.source.txt"]),
+  JSON.stringify(rootEntries) === JSON.stringify([statementPdf, "assets", "favicon.svg", "index.html", "pgp.html", "pgp.html.sha256", "pgp.html.source.txt"].sort()),
   `Unexpected files in dist/: ${rootEntries.join(", ")}`,
 )
+const publicStatement = await readFile(resolve(projectDirectory, "public", statementPdf))
+const publishedStatement = await readFile(resolve(outputDirectory, statementPdf))
+assert(publicStatement.equals(publishedStatement) && publishedStatement.subarray(0, 5).toString() === "%PDF-", "The published cryptography statement does not match the source PDF.")
 const assetEntries = (await readdir(resolve(outputDirectory, "assets"))).sort()
 assert(
   JSON.stringify(assetEntries) === JSON.stringify(["pgp.css", "pgp.js"]),
